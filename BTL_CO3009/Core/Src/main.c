@@ -22,7 +22,16 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-
+#include "global.h"
+#include "scheduler.h"
+#include "button.h"
+#include "traffic_light.h"
+#include "fsm_automatic.h"
+#include "fsm_manual.h"
+#include "fsm_tuning.h"
+#include "lcd.h"
+#include "dht20.h"
+#include "software_timer.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -47,7 +56,7 @@ TIM_HandleTypeDef htim2;
 UART_HandleTypeDef huart2;
 
 /* USER CODE BEGIN PV */
-
+volatile HAL_StatusTypeDef lcd_ack_21;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -62,6 +71,77 @@ static void MX_TIM2_Init(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
+
+void System_FSM_Run(void) {
+
+    // BTN1: Chuyen che do hoat dong
+    if (Is_Button_Pressed(BTN_INDEX_1)) {
+
+        switch (current_mode) {
+
+            case MODE_AUTOMATIC:
+
+                // Dung timer Automatic
+                SoftwareTimer_Stop(SOFT_TIMER_AUTO);
+
+                current_mode = MODE_MANUAL;
+                FSM_Manual_Init();
+                break;
+
+            case MODE_MANUAL:
+
+                // Dung timer vang Manual
+                SoftwareTimer_Stop(SOFT_TIMER_MANUAL_YELLOW);
+
+                current_mode = MODE_TUNING;
+                FSM_Tuning_Init();
+                break;
+
+            case MODE_TUNING:
+
+                // Dung timer nhap nhay
+                FSM_Tuning_Exit();
+
+                current_mode = MODE_AUTOMATIC;
+                FSM_Automatic_Init();
+                break;
+
+            default:
+
+                // Phuc hoi khi mode khong hop le
+                SoftwareTimer_Stop(SOFT_TIMER_AUTO);
+                SoftwareTimer_Stop(SOFT_TIMER_MANUAL_YELLOW);
+                FSM_Tuning_Exit();
+
+                current_mode = MODE_AUTOMATIC;
+                FSM_Automatic_Init();
+                break;
+        }
+
+        // Xoa su kien nut nhan cua che do cu
+        Button_ClearEvents();
+    }
+
+    // Thuc thi FSM cua che do hien tai
+    switch (current_mode) {
+
+        case MODE_AUTOMATIC:
+            FSM_Automatic_Run();
+            break;
+
+        case MODE_MANUAL:
+            FSM_Manual_Run();
+            break;
+
+        case MODE_TUNING:
+            FSM_Tuning_Run();
+            break;
+
+        default:
+            break;
+    }
+}
+
 
 /* USER CODE END 0 */
 
@@ -97,6 +177,36 @@ int main(void)
   MX_I2C1_Init();
   MX_TIM2_Init();
   /* USER CODE BEGIN 2 */
+  Global_Init();
+  SoftwareTimer_Init();
+  Button_Init();
+  TrafficLight_Init();
+  lcd_ack_21 = HAL_I2C_IsDeviceReady(&hi2c1, 0x21 << 1, 2, 20);
+  lcd_init();
+  dht20_init();
+
+
+  FSM_Automatic_Init();
+
+  SCH_Init();
+
+// 1. Quet nut nhan moi 10ms
+  SCH_Add_Task(Button_Reading, 0, 1);
+
+// 2. Cap nhat Software Timer moi 10ms
+  SCH_Add_Task(SoftwareTimer_Update, 0, 1);
+
+// 3. Chay FSM moi 10ms
+  SCH_Add_Task(System_FSM_Run, 0, 1);
+
+// 4. Doc cam bien DHT20 moi 100ms
+  SCH_Add_Task(DHT20_Task_Run, 10, 10);
+
+// 5. Cap nhat LCD moi 250ms
+  SCH_Add_Task(LCD_Task_Run, 5, 25);
+
+// Khoi dong ngat TIM2
+  HAL_TIM_Base_Start_IT(&htim2);
 
   /* USER CODE END 2 */
 
@@ -104,6 +214,7 @@ int main(void)
   /* USER CODE BEGIN WHILE */
   while (1)
   {
+	  SCH_Dispatch_Tasks();
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
@@ -326,7 +437,11 @@ static void MX_GPIO_Init(void)
 }
 
 /* USER CODE BEGIN 4 */
-
+void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim) {
+    if (htim->Instance == TIM2) {
+        SCH_Update();
+    }
+}
 /* USER CODE END 4 */
 
 /**
