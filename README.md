@@ -72,8 +72,6 @@ Hàm `TrafficLight_Set()` trong `BTL_CO3009/Core/Src/traffic_light.c` quy địn
 | 1 | 0 | Xanh (GREEN) |
 | 1 | 1 | Đỏ (RED) |
 
-**Lưu ý:** Bảng trên mô tả ánh xạ logic trong mã nguồn. Cần kiểm thử trực tiếp trên cả hai module đèn để xác nhận màu sắc thực tế.
-
 ### 4.2. Thiết kế máy trạng thái
 
 Hệ thống được tổ chức thành một máy trạng thái cấp hệ thống để chuyển đổi chế độ và ba máy trạng thái chức năng tương ứng với Automatic, Manual và Tuning.
