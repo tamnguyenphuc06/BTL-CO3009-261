@@ -20,6 +20,7 @@ typedef enum {
 
 void    Button_Init(void);
 void    Button_Reading(void);
+void Button_ClearEvents(void);
 uint8_t Is_Button_Pressed(ButtonIndex_t index);
 uint8_t Is_Button_Held(ButtonIndex_t index);
 

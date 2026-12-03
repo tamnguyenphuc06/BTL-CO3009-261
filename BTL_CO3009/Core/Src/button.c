@@ -37,28 +37,60 @@ void Button_Init(void) {
 }
 
 // Hàm này được Scheduler gọi định kỳ mỗi 10ms
+
 void Button_Reading(void) {
     for (uint8_t i = 0; i < NUM_BUTTONS; i++) {
+
+        // 1. Doc nut va loc doi 3 lan
         KeyReg0[i] = KeyReg1[i];
         KeyReg1[i] = KeyReg2[i];
-        KeyReg2[i] = HAL_GPIO_ReadPin(BTN_PORTS[i], BTN_PINS[i]);
+        KeyReg2[i] = HAL_GPIO_ReadPin(
+            BTN_PORTS[i],
+            BTN_PINS[i]
+        );
 
-        if ((KeyReg0[i] == KeyReg1[i]) && (KeyReg1[i] == KeyReg2[i])) {
-            // Phát hiện cạnh xuống (vừa bấm nút)
+        // Chi xu ly khi 3 mau doc giong nhau
+        if ((KeyReg0[i] == KeyReg1[i]) &&
+            (KeyReg1[i] == KeyReg2[i])) {
+
+            // 2. Phat hien thay doi trang thai nut
             if (KeyReg3[i] != KeyReg2[i]) {
+
                 KeyReg3[i] = KeyReg2[i];
+
                 if (KeyReg2[i] == BUTTON_PRESSED) {
-                    time_out_for_key_press[i] = DURATION_FOR_AUTO_INCREASING;
+
+                    // Nut vua duoc nhan
+                    time_out_for_key_press[i] =
+                        DURATION_FOR_AUTO_INCREASING;
+
                     flag_for_button_press[i] = 1;
+                    flag_for_button_hold[i] = 0;
+
+                } else {
+
+                    // Nut da duoc tha
+                    time_out_for_key_press[i] =
+                        DURATION_FOR_AUTO_INCREASING;
+
+                    // Xoa su kien nhan giu con ton dong
+                    flag_for_button_hold[i] = 0;
                 }
+
             } else {
-                // Xử lý sự kiện nhấn giữ
+
+                // 3. Xu ly nhan giu
                 if (KeyReg2[i] == BUTTON_PRESSED) {
+
                     if (time_out_for_key_press[i] > 0) {
+
                         time_out_for_key_press[i]--;
+
                         if (time_out_for_key_press[i] == 0) {
+
                             flag_for_button_hold[i] = 1;
-                            // Cứ mỗi 200ms nhấn giữ tiếp theo sẽ kích hoạt lại cờ
+
+                            // Lap lai moi 200ms
                             time_out_for_key_press[i] = 20;
                         }
                     }
@@ -84,4 +116,15 @@ uint8_t Is_Button_Held(ButtonIndex_t index) {
         return 1;
     }
     return 0;
+}
+
+void Button_ClearEvents(void) {
+    for (uint8_t i = 0; i < NUM_BUTTONS; i++) {
+
+        // Xoa su kien nhan ngan chua xu ly
+        flag_for_button_press[i] = 0;
+
+        // Xoa su kien nhan giu chua xu ly
+        flag_for_button_hold[i] = 0;
+    }
 }

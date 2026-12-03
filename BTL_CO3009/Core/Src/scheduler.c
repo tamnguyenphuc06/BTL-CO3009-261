@@ -1,123 +1,262 @@
 #include "scheduler.h"
-#include <stddef.h>
 #include "main.h"
+#include <stddef.h>
 
 static sTask SCH_tasks_G[SCH_MAX_TASKS];
+
 static uint8_t current_task_count = 0;
+static uint32_t next_task_id = 1;
+static volatile uint32_t SCH_pendingTicks = 0;
 
-/* Chỉ gọi khi đã khóa ngắt: giữ đúng độ trễ tương đối khi xóa. */
-static void SCH_Delete_At_Locked(uint8_t index) {
-    if (index + 1U < current_task_count) {
-        SCH_tasks_G[index + 1U].Delay += SCH_tasks_G[index].Delay;
-    }
-    for (uint8_t i = index; i + 1U < current_task_count; i++) {
-        SCH_tasks_G[i] = SCH_tasks_G[i + 1U];
-        SCH_tasks_G[i].TaskID = i; // TaskID trong cấu trúc này là vị trí hiện tại.
-    }
-    current_task_count--;
-    SCH_tasks_G[current_task_count] = (sTask){0};
-    if (current_task_count > 0U && SCH_tasks_G[0].Delay == 0U) {
-        SCH_tasks_G[0].RunMe = 1U;
-    }
-}
-
-void SCH_Init(void) {
-    uint32_t primask = __get_PRIMASK();
-    __disable_irq();
-    for (uint8_t i = 0; i < SCH_MAX_TASKS; i++) {
-        SCH_tasks_G[i] = (sTask){0};
-    }
-    current_task_count = 0;
-    __set_PRIMASK(primask);
-}
-
-// O(1)
-void SCH_Update(void) {
-    if (current_task_count > 0U && SCH_tasks_G[0].pTask != NULL) {
-        if (SCH_tasks_G[0].Delay > 0U) {
-            SCH_tasks_G[0].Delay--;
-        }
-        if (SCH_tasks_G[0].Delay == 0U) {
-            SCH_tasks_G[0].RunMe = 1U;
+// Kiem tra ID da ton tai trong hang doi hay chua
+static uint8_t SCH_ID_Exists_Locked(uint32_t id) {
+    for (uint8_t i = 0; i < current_task_count; i++) {
+        if (SCH_tasks_G[i].TaskID == id) {
+            return 1;
         }
     }
+    return 0;
 }
 
-// Thêm tác vụ vào hàng đợi
-uint8_t SCH_Add_Task(void (*pFunction)(), uint32_t DELAY, uint32_t PERIOD) {
-    uint32_t primask = __get_PRIMASK(); // luu trang thai ngat
-    __disable_irq();                    //tat ngat, tranh xung dot
+// Tao ID moi, khong phu thuoc vi tri mang
+static uint32_t SCH_Generate_ID_Locked(void) {
+    uint32_t id;
 
-    if (current_task_count >= SCH_MAX_TASKS || pFunction == NULL) {
-        __set_PRIMASK(primask);
-        return SCH_MAX_TASKS;
+    do {
+        id = next_task_id++;
+
+        if (next_task_id == 0 ||
+            next_task_id == SCH_INVALID_TASK_ID) {
+            next_task_id = 1;
+        }
+
+    } while (
+        id == 0 ||
+        id == SCH_INVALID_TASK_ID ||
+        SCH_ID_Exists_Locked(id)
+    );
+
+    return id;
+}
+
+// Chen task theo Delay tuong doi
+// Ham nay phai duoc goi khi da khoa ngat
+static uint8_t SCH_Insert_Locked(
+    sTask task,
+    uint32_t delay
+) {
+    if (current_task_count >= SCH_MAX_TASKS) {
+        return 0;
     }
 
     uint8_t index = 0;
-    // Tìm vị trí chèn theo độ trễ tương đối, giữ thứ tự các tác vụ cùng hạn.
-    while (index < current_task_count && DELAY >= SCH_tasks_G[index].Delay) {
-        DELAY -= SCH_tasks_G[index].Delay;
+
+    while (index < current_task_count &&
+           delay >= SCH_tasks_G[index].Delay) {
+
+        delay -= SCH_tasks_G[index].Delay;
         index++;
     }
 
-    // Dịch chuyển các tác vụ phía sau sang phải
-    for (uint8_t i = current_task_count; i > index; i--) {
-        SCH_tasks_G[i] = SCH_tasks_G[i - 1U];
-        SCH_tasks_G[i].TaskID = i;
+    // Dich task sang phai
+    for (uint8_t i = current_task_count;
+         i > index;
+         i--) {
+
+        SCH_tasks_G[i] = SCH_tasks_G[i - 1];
     }
 
-    // Gán thông tin tác vụ mới
-    SCH_tasks_G[index].pTask = pFunction;
-    SCH_tasks_G[index].Delay = DELAY;
-    SCH_tasks_G[index].Period = PERIOD;
-    SCH_tasks_G[index].RunMe = (DELAY == 0U) ? 1U : 0U;
-    SCH_tasks_G[index].TaskID = index;
+    task.Delay = delay;
+    task.RunMe = (delay == 0) ? 1 : 0;
 
-    // Trừ độ trễ của tác vụ ngay sau
+    SCH_tasks_G[index] = task;
+
+    // Dieu chinh Delay tuong doi cua task phia sau
     if (index < current_task_count) {
-        SCH_tasks_G[index + 1U].Delay -= DELAY;
+        SCH_tasks_G[index + 1].Delay -= delay;
     }
 
     current_task_count++;
-    __set_PRIMASK(primask);
-    return index;
-}
-
-uint8_t SCH_Delete_Task(uint32_t task_index) {
-    uint32_t primask = __get_PRIMASK();
-    __disable_irq();
-
-    if (task_index >= current_task_count) {
-        __set_PRIMASK(primask);
-        return 0;
-    }
-    SCH_Delete_At_Locked((uint8_t)task_index);
-    __set_PRIMASK(primask);
     return 1;
 }
 
-// Thực thi tác vụ tại vòng lặp while(1)
+// Xoa task tai vi tri index
+// Chi goi khi da khoa ngat
+static void SCH_Delete_At_Locked(uint8_t index) {
+
+    if (index + 1 < current_task_count) {
+        SCH_tasks_G[index + 1].Delay +=
+            SCH_tasks_G[index].Delay;
+    }
+
+    for (uint8_t i = index;
+         i + 1 < current_task_count;
+         i++) {
+
+        SCH_tasks_G[i] = SCH_tasks_G[i + 1];
+    }
+
+    current_task_count--;
+
+    SCH_tasks_G[current_task_count] = (sTask){0};
+
+    if (current_task_count > 0 &&
+        SCH_tasks_G[0].Delay == 0) {
+
+        SCH_tasks_G[0].RunMe = 1;
+    }
+}
+
+// Khoi tao Scheduler
+void SCH_Init(void) {
+
+    uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+
+    for (uint8_t i = 0; i < SCH_MAX_TASKS; i++) {
+        SCH_tasks_G[i] = (sTask){0};
+    }
+
+    current_task_count = 0;
+    next_task_id = 1;
+    SCH_pendingTicks = 0;
+
+    __set_PRIMASK(primask);
+}
+
+// O(1): Chi xu ly task dau hang doi
+void SCH_Update(void) {
+
+    // Goi trong ngat TIM2 moi 10ms.
+    if (SCH_pendingTicks < UINT32_MAX) {
+        SCH_pendingTicks++;
+    }
+}
+
+// Them task, tra ve ID co dinh
+uint32_t SCH_Add_Task(
+    void (*pFunction)(void),
+    uint32_t DELAY,
+    uint32_t PERIOD
+) {
+    uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+
+    if (pFunction == NULL ||
+        current_task_count >= SCH_MAX_TASKS) {
+
+        __set_PRIMASK(primask);
+        return SCH_INVALID_TASK_ID;
+    }
+
+    sTask task = {0};
+
+    task.pTask = pFunction;
+    task.Period = PERIOD;
+    task.TaskID = SCH_Generate_ID_Locked();
+
+    uint32_t id = task.TaskID;
+
+    SCH_Insert_Locked(task, DELAY);
+
+    __set_PRIMASK(primask);
+    return id;
+}
+
+// Xoa task bang ID, khong dung index
+uint8_t SCH_Delete_Task(uint32_t taskID) {
+
+    uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+
+    for (uint8_t i = 0; i < current_task_count; i++) {
+
+        if (SCH_tasks_G[i].TaskID == taskID) {
+
+            SCH_Delete_At_Locked(i);
+
+            __set_PRIMASK(primask);
+            return 1;
+        }
+    }
+
+    __set_PRIMASK(primask);
+    return 0;
+}
+
+// Thuc thi cac task da san sang
 void SCH_Dispatch_Tasks(void) {
-    for (;;) {
+
+    while (1) {
+
+        sTask task = {0};
+        uint8_t has_ready_task = 0;
+
         uint32_t primask = __get_PRIMASK();
         __disable_irq();
-        if (current_task_count == 0U || SCH_tasks_G[0].RunMe == 0U) {
+
+        // 1. Uu tien task da den han
+        if (current_task_count > 0 &&
+            SCH_tasks_G[0].Delay == 0) {
+
+            task = SCH_tasks_G[0];
+
+            // Lay task ra khoi hang doi
+            SCH_Delete_At_Locked(0);
+
+            has_ready_task = 1;
+        }
+
+        // 2. Neu chua co task san sang,
+        //    xu ly mot tick dang cho
+        else if (SCH_pendingTicks > 0) {
+
+            SCH_pendingTicks--;
+
+            if (current_task_count > 0 &&
+                SCH_tasks_G[0].pTask != NULL) {
+
+                if (SCH_tasks_G[0].Delay > 0) {
+                    SCH_tasks_G[0].Delay--;
+                }
+
+                if (SCH_tasks_G[0].Delay == 0) {
+                    SCH_tasks_G[0].RunMe = 1;
+                }
+            }
+        }
+
+        // 3. Het task va tick can xu ly
+        else {
             __set_PRIMASK(primask);
             break;
         }
 
-        void (*temp_pTask)(void) = SCH_tasks_G[0].pTask;
-        uint32_t temp_period = SCH_tasks_G[0].Period;
-        // Xóa tác vụ đầu
-        SCH_Delete_At_Locked(0);
         __set_PRIMASK(primask);
 
-        // Thực thi hàm tác vụ ngoài vùng khóa ngắt
-        (*temp_pTask)();
+        // 4. Thuc thi task ngoai vung khoa ngat
+        if (has_ready_task) {
 
-        // Nếu là tác vụ lặp lại, thêm lại vào hàng đợi
-        if (temp_period > 0U) {
-            SCH_Add_Task(temp_pTask, temp_period, temp_period);
+            if (task.pTask != NULL) {
+                task.pTask();
+            }
+
+            // 5. Task tuan hoan duoc them lai
+            //    voi ID cu, Period giu nguyen
+            if (task.Period > 0) {
+
+                primask = __get_PRIMASK();
+                __disable_irq();
+
+                SCH_Insert_Locked(
+                    task,
+                    task.Period
+                );
+
+                __set_PRIMASK(primask);
+            }
+
+            // Period = 0: one-shot, khong them lai
         }
     }
 }

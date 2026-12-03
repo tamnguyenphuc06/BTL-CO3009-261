@@ -31,6 +31,7 @@
 #include "fsm_tuning.h"
 #include "lcd.h"
 #include "dht20.h"
+#include "software_timer.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -70,38 +71,78 @@ static void MX_TIM2_Init(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
+
 void System_FSM_Run(void) {
-    // Xử lý chuyển chế độ bằng BTN_1
+
+    // BTN1: Chuyen che do hoat dong
     if (Is_Button_Pressed(BTN_INDEX_1)) {
+
         switch (current_mode) {
+
             case MODE_AUTOMATIC:
+
+                // Dung timer Automatic
+                SoftwareTimer_Stop(SOFT_TIMER_AUTO);
+
                 current_mode = MODE_MANUAL;
                 FSM_Manual_Init();
                 break;
+
             case MODE_MANUAL:
+
+                // Dung timer vang Manual
+                SoftwareTimer_Stop(SOFT_TIMER_MANUAL_YELLOW);
+
                 current_mode = MODE_TUNING;
                 FSM_Tuning_Init();
                 break;
+
             case MODE_TUNING:
+
+                // Dung timer nhap nhay
+                FSM_Tuning_Exit();
+
+                current_mode = MODE_AUTOMATIC;
+                FSM_Automatic_Init();
+                break;
+
+            default:
+
+                // Phuc hoi khi mode khong hop le
+                SoftwareTimer_Stop(SOFT_TIMER_AUTO);
+                SoftwareTimer_Stop(SOFT_TIMER_MANUAL_YELLOW);
+                FSM_Tuning_Exit();
+
                 current_mode = MODE_AUTOMATIC;
                 FSM_Automatic_Init();
                 break;
         }
+
+        // Xoa su kien nut nhan cua che do cu
+        Button_ClearEvents();
     }
 
-    // Thực thi FSM tương ứng với chế độ hiện tại
+    // Thuc thi FSM cua che do hien tai
     switch (current_mode) {
+
         case MODE_AUTOMATIC:
             FSM_Automatic_Run();
             break;
+
         case MODE_MANUAL:
             FSM_Manual_Run();
             break;
+
         case MODE_TUNING:
             FSM_Tuning_Run();
             break;
+
+        default:
+            break;
     }
 }
+
+
 /* USER CODE END 0 */
 
 /**
@@ -137,6 +178,7 @@ int main(void)
   MX_TIM2_Init();
   /* USER CODE BEGIN 2 */
   Global_Init();
+  SoftwareTimer_Init();
   Button_Init();
   TrafficLight_Init();
   lcd_ack_21 = HAL_I2C_IsDeviceReady(&hi2c1, 0x21 << 1, 2, 20);
@@ -145,21 +187,27 @@ int main(void)
 
 
   FSM_Automatic_Init();
+
   SCH_Init();
 
-  // 1. Quét nút nhấn mỗi 10ms
+// 1. Quet nut nhan moi 10ms
   SCH_Add_Task(Button_Reading, 0, 1);
 
-  // 2. Chạy máy trạng thái đèn giao thông mỗi 10ms
+// 2. Cap nhat Software Timer moi 10ms
+  SCH_Add_Task(SoftwareTimer_Update, 0, 1);
+
+// 3. Chay FSM moi 10ms
   SCH_Add_Task(System_FSM_Run, 0, 1);
 
-  // 3. Tiến trình đọc cảm biến DHT20 mỗi 100ms
+// 4. Doc cam bien DHT20 moi 100ms
   SCH_Add_Task(DHT20_Task_Run, 10, 10);
 
-  // 4. Cập nhật màn hình LCD mỗi 250ms
+// 5. Cap nhat LCD moi 250ms
   SCH_Add_Task(LCD_Task_Run, 5, 25);
 
+// Khoi dong ngat TIM2
   HAL_TIM_Base_Start_IT(&htim2);
+
   /* USER CODE END 2 */
 
   /* Infinite loop */

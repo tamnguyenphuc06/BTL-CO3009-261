@@ -9,5 +9,5 @@ extern uint8_t temp_tuning_value;
 
 void FSM_Tuning_Init(void);
 void FSM_Tuning_Run(void);
-
+void FSM_Tuning_Exit(void);
 #endif /* INC_FSM_TUNING_H_ */
