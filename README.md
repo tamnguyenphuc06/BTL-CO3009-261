@@ -80,7 +80,9 @@ Hệ thống được tổ chức thành một máy trạng thái cấp hệ th�
 
 ### 4.2.1. Sơ đồ chuyển đổi chế độ
 
-![Sơ đồ chuyển đổi chế độ](docs/images/01_chuyen_che_do.png)
+<p align="center">
+  <img src="BTL_CO3009/docs/images/01_chuyen_che_do.png" width="850">
+</p>
 
 Hệ thống sử dụng `BTN1` để chuyển chế độ theo chu trình:
 
@@ -104,8 +106,9 @@ Trạng thái đầu ra khi khởi tạo:
 
 ### 4.2.2. FSM Automatic
 
-![Máy trạng thái Automatic](docs/images/02_fsm_automatic.png)
-
+<p align="center">
+  <img src="BTL_CO3009/docs/images/02_fsm_automatic.png" width="850">
+</p>
 Trong chế độ Automatic, hai tuyến đèn hoạt động luân phiên theo bốn trạng thái:
 
 1. `AUTO_RED_GREEN`: Tuyến 1 Đỏ, tuyến 2 Xanh.
@@ -127,7 +130,9 @@ Chu trình được lặp liên tục cho đến khi người dùng chuyển san
 
 ### 4.2.3. FSM Manual
 
-![Máy trạng thái Manual](docs/images/03_fsm_manual.png)
+<p align="center">
+  <img src="BTL_CO3009/docs/images/03_fsm_manual.png" width="750">
+</p>
 
 Chế độ Manual cho phép thay đổi quyền ưu tiên giữa hai tuyến thông qua `BTN2`.
 
@@ -151,7 +156,9 @@ Máy trạng thái gồm bốn trạng thái:
 
 ### 4.2.4. FSM Tuning
 
-![Máy trạng thái Tuning](docs/images/04_fsm_tuning.png)
+<p align="center">
+  <img src="BTL_CO3009/docs/images/04_fsm_tuning.png" width="800">
+</p>
 
 Chế độ Tuning cho phép điều chỉnh thời gian Đỏ, Vàng và Xanh.
 
