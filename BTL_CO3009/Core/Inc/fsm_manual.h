@@ -1,3 +1,4 @@
+
 #ifndef INC_FSM_MANUAL_H_
 #define INC_FSM_MANUAL_H_
 
@@ -7,7 +8,9 @@
 
 typedef enum {
     MANUAL_WAY1_PRIORITY = 0,
-    MANUAL_WAY2_PRIORITY
+    MANUAL_WAY1_YELLOW,
+    MANUAL_WAY2_PRIORITY,
+    MANUAL_WAY2_YELLOW
 } ManualState_t;
 
 extern ManualState_t manual_state;
