@@ -1,62 +1,259 @@
+
 # BÀI TẬP LỚN VI XỬ LÝ – VI ĐIỀU KHIỂN (CO3009)
+
 ## Đề tài: Hệ thống đèn giao thông 2 tuyến đường trên mạch XNUCLEO-F103RB
-**Học kỳ:** HK1 / 2026–2027  
-**Giảng viên hướng dẫn:** TS. Nguyễn Hòa Hưng  
-**Lớp:** L02  
-**Nhóm:** 
+
+- **Học kỳ:** HK1 / 2026–2027
+- **Giảng viên hướng dẫn:** TS. Nguyễn Hòa Hưng
+- **Lớp:** L02
+- **Nhóm:** 
 
 ---
 
-## 1. Thành viên nhóm & Phân công nhiệm vụ
-| STT | Họ và tên | MSSV | Vai trò / Nhiệm vụ phụ trách | Tỷ lệ đóng góp |
-| :---: | :--- | :---: | :--- | :---: |
-| 1 | **Nguyễn Phúc Tâm** | 2413065 | **Kiến trúc phần mềm & Logic:**<br>- Thiết kế và hiện thực Scheduler $O(1)$ (Relative Delay Queue).<br>- Hiện thực 3 máy trạng thái: `fsm_automatic`, `fsm_manual`, `fsm_tuning`.<br>- Tích hợp toàn hệ thống, xử lý tình huống biên.<br>- Cấu hình CubeMX (Clock 64MHz, GPIO, TIM2 ngắt 10ms, I2C1).<br>- Soạn thảo báo cáo: Mục 2 (Thiết kế hệ thống), Mục 3.4 & 3.5 (FSM). 
-| 2 | **Nguyễn Đức Phước** | 2412805 | **Phần cứng & Driver ngoại vi:**- Hiện thực các driver: `button` (chống dội, nhấn/giữ), `traffic_light`, `lcd`, `dht20`, `software_timer`.<br>- Kiểm thử phần cứng độc lập.<br>- Soạn thảo báo cáo: Mục 1 (Tổng quan), Mục 3.1 & 3.3 (Hardware & Drivers). 
+## 1. Thành viên nhóm & phân công nhiệm vụ
+
+| STT | Họ và tên | MSSV | Vai trò / nhiệm vụ phụ trách |
+| :---: | :--- | :---: | :--- |
+| 1 | **Nguyễn Phúc Tâm** | 2413065 | **Kiến trúc phần mềm & logic:** thiết kế Scheduler O(1), hiện thực 3 FSM Automatic, Manual, Tuning; tích hợp hệ thống, xử lý tình huống biên và cấu hình CubeMX. |
+| 2 | **Nguyễn Đức Phước** | 2412805 | **Phần cứng & driver ngoại vi:** hiện thực Button, Traffic Light, LCD, DHT20 và Software Timer; kiểm thử phần cứng và hỗ trợ tích hợp. |
 
 ---
 
 ## 2. Tổng quan dự án
-Hệ thống điều khiển đèn giao thông cho ngã tư 2 tuyến đường sử dụng vi điều khiển **STM32F103RB** trên bo mạch **XNUCLEO-F103RB**.
 
-### Các tính năng chính:
-- **Bộ điều phối tác vụ (Scheduler $O(1)$):** Điều phối toàn bộ hoạt động hệ thống bằng hàng đợi thời gian tương đối (delta-delay), cập nhật ngắt trong $O(1)$, hỗ trợ cả task chu kỳ và one-shot task.
-- **Chế độ tự động (Automatic Mode):** Điều khiển 2 tuyến đèn Đỏ – Xanh – Vàng hoạt động luân phiên theo thời gian định sẵn.
-- **Chế độ bằng tay (Manual Mode):** Cho phép người điều khiển cưỡng bức chuyển trạng thái đèn bằng nút nhấn khi có sự cố hoặc điều tiết giao thông.
-- **Chế độ chỉnh thời gian (Tuning Mode):** Cài đặt lại thời gian đèn trực tiếp qua nút bấm và hiển thị thông số trên LCD.
-- **Giám sát môi trường:** Đọc cảm biến DHT20 và hiển thị nhiệt độ, độ ẩm môi trường lên màn hình LCD qua giao tiếp I2C1.
-- **Tách lớp kiến trúc:** Tách biệt hoàn toàn giữa tầng điều khiển phần cứng (HAL/Drivers) và tầng logic máy trạng thái (FSM).
+Hệ thống điều khiển đèn giao thông cho hai tuyến đường sử dụng vi điều khiển **STM32F103RB** trên board **XNUCLEO-F103RB**.
+
+Hệ thống có ba chế độ hoạt động: Automatic, Manual và Tuning; đồng thời tích hợp cảm biến DHT20 và LCD 16×2 để giám sát thông tin môi trường và trạng thái vận hành.
+
+### Các chức năng chính
+
+- **Automatic Mode:** điều khiển hai tuyến đèn luân phiên qua bốn pha tín hiệu.
+- **Manual Mode:** chuyển quyền ưu tiên giữa hai tuyến thông qua BTN2; việc chuyển tuyến phải đi qua pha Vàng.
+- **Tuning Mode:** chọn màu đèn, tăng thời gian cài đặt và lưu giá trị khi thỏa mãn ràng buộc.
+- **Scheduler và Software Timer:** điều phối tác vụ và quản lý thời gian.
+- **Giám sát môi trường:** đọc nhiệt độ, độ ẩm từ DHT20 và hiển thị lên LCD 16×2 qua I2C1.
 
 ---
 
-## 3. Cấu trúc thư mục mã nguồn
+## 3. Kiến trúc phần mềm và luồng thực thi
+
+Chương trình được tổ chức theo mô hình Scheduler hợp tác. Ngắt TIM2 tạo nhịp thời gian nền 10 ms; Scheduler lần lượt gọi các tác vụ đã đăng ký.
+
+| Tác vụ | Chu kỳ thực thi | Chức năng |
+| :--- | :---: | :--- |
+| `Button_Reading` | 10 ms | Quét nút nhấn, nhận diện sự kiện nhấn và nhấn giữ |
+| `SoftwareTimer_Update` | 10 ms | Cập nhật bộ đếm thời gian phần mềm |
+| `System_FSM_Run` | 10 ms | Xử lý BTN1 và gọi FSM hiện tại |
+| `DHT20_Task_Run` | 100 ms | Đọc dữ liệu cảm biến |
+| `LCD_Task_Run` | 250 ms | Cập nhật LCD |
+
+Ba FSM được tách thành các module riêng:
+
+- `fsm_automatic.c`
+- `fsm_manual.c`
+- `fsm_tuning.c`
+
+Module `traffic_light.c` chịu trách nhiệm ánh xạ trạng thái đèn thành hai tín hiệu điều khiển phần cứng.
+
+---
+
+## 4. Kiểm thử phần cứng và thiết kế máy trạng thái
+
+### 4.1. Bảng tổ hợp tín hiệu đèn
+
+Mỗi module đèn giao thông được điều khiển bằng hai tín hiệu `A` và `B`.
+
+Hàm `TrafficLight_Set()` trong `BTL_CO3009/Core/Src/traffic_light.c` quy định mức logic đầu ra cho từng trạng thái.
+
+| Tín hiệu A | Tín hiệu B | Trạng thái đèn |
+| :---: | :---: | :--- |
+| 0 | 0 | Tắt (OFF) |
+| 0 | 1 | Vàng (YELLOW) |
+| 1 | 0 | Xanh (GREEN) |
+| 1 | 1 | Đỏ (RED) |
+
+**Lưu ý:** Bảng trên mô tả ánh xạ logic trong mã nguồn. Cần kiểm thử trực tiếp trên cả hai module đèn để xác nhận màu sắc thực tế.
+
+### 4.2. Thiết kế máy trạng thái
+
+Hệ thống được tổ chức thành một máy trạng thái cấp hệ thống để chuyển đổi chế độ và ba máy trạng thái chức năng tương ứng với Automatic, Manual và Tuning.
+
+### 4.2.1. Sơ đồ chuyển đổi chế độ
+
+![Sơ đồ chuyển đổi chế độ](images/01_chuyen_che_do.png)
+
+Hệ thống sử dụng `BTN1` để chuyển chế độ theo chu trình:
+
+**AUTOMATIC → MANUAL → TUNING → AUTOMATIC**
+
+Khi nhận sự kiện `BTN1`, chương trình dừng timer thuộc chế độ cũ, gọi hàm khởi tạo chế độ mới và xóa các sự kiện nút nhấn còn tồn đọng bằng `Button_ClearEvents()`.
+
+| Chế độ hiện tại | Sự kiện | Chế độ kế tiếp | Hàm xử lý |
+| :--- | :---: | :--- | :--- |
+| Automatic | `BTN1` | Manual | `FSM_Manual_Init()` |
+| Manual | `BTN1` | Tuning | `FSM_Tuning_Init()` |
+| Tuning | `BTN1` | Automatic | `FSM_Tuning_Exit()` và `FSM_Automatic_Init()` |
+
+Trạng thái đầu ra khi khởi tạo:
+
+| Chế độ | Trạng thái ban đầu |
+| :--- | :--- |
+| Automatic | W1 Đỏ, W2 Xanh |
+| Manual | W1 Xanh, W2 Đỏ |
+| Tuning | W1 Tắt ban đầu rồi nhấp nháy màu Đỏ; W2 luôn Đỏ |
+
+### 4.2.2. FSM Automatic
+
+![Máy trạng thái Automatic](images/02_fsm_automatic.png)
+
+Trong chế độ Automatic, hai tuyến đèn hoạt động luân phiên theo bốn trạng thái:
+
+1. `AUTO_RED_GREEN`: Tuyến 1 Đỏ, tuyến 2 Xanh.
+2. `AUTO_RED_YELLOW`: Tuyến 1 Đỏ, tuyến 2 Vàng.
+3. `AUTO_GREEN_RED`: Tuyến 1 Xanh, tuyến 2 Đỏ.
+4. `AUTO_YELLOW_RED`: Tuyến 1 Vàng, tuyến 2 Đỏ.
+
+Khi bộ đếm của tuyến đang Xanh hoặc Vàng về 0, FSM chuyển sang trạng thái kế tiếp.
+
+**Thời gian khởi tạo mặc định:**
+
+| Màu đèn | Biến thời gian | Giá trị |
+| :--- | :--- | :---: |
+| Đỏ | `time_red` | 5 giây |
+| Xanh | `time_green` | 3 giây |
+| Vàng | `time_yellow` | 2 giây |
+
+Chu trình được lặp liên tục cho đến khi người dùng chuyển sang chế độ khác bằng `BTN1`.
+
+### 4.2.3. FSM Manual
+
+![Máy trạng thái Manual](images/03_fsm_manual.png)
+
+Chế độ Manual cho phép thay đổi quyền ưu tiên giữa hai tuyến thông qua `BTN2`.
+
+Máy trạng thái gồm bốn trạng thái:
+
+| Trạng thái | Tuyến 1 (W1) | Tuyến 2 (W2) | Sự kiện chuyển trạng thái |
+| :--- | :--- | :--- | :--- |
+| `MANUAL_WAY1_PRIORITY` | Xanh | Đỏ | `BTN2` → `MANUAL_WAY1_YELLOW` |
+| `MANUAL_WAY1_YELLOW` | Vàng | Đỏ | Timer hết hạn → `MANUAL_WAY2_PRIORITY` |
+| `MANUAL_WAY2_PRIORITY` | Đỏ | Xanh | `BTN2` → `MANUAL_WAY2_YELLOW` |
+| `MANUAL_WAY2_YELLOW` | Đỏ | Vàng | Timer hết hạn → `MANUAL_WAY1_PRIORITY` |
+
+**Nguyên tắc hoạt động:**
+
+- Khi vào Manual, hệ thống mặc định ưu tiên tuyến 1.
+- `BTN2` chỉ có tác dụng tại hai trạng thái PRIORITY.
+- Khi tuyến đang Xanh nhận yêu cầu chuyển quyền ưu tiên, tuyến đó chuyển sang Vàng và khởi động `SOFT_TIMER_MANUAL_YELLOW`.
+- Khi timer hết hạn, tuyến đang Vàng chuyển Đỏ trước, sau đó tuyến còn lại mới được bật Xanh.
+- Nếu nhấn `BTN2` trong pha Vàng, sự kiện được bỏ qua.
+- `BTN1` chuyển hệ thống từ Manual sang Tuning.
+
+### 4.2.4. FSM Tuning
+
+![Máy trạng thái Tuning](images/04_fsm_tuning.png)
+
+Chế độ Tuning cho phép điều chỉnh thời gian Đỏ, Vàng và Xanh.
+
+Ba trạng thái lựa chọn màu:
+
+- `TUNING_RED`: Điều chỉnh thời gian đèn Đỏ.
+- `TUNING_YELLOW`: Điều chỉnh thời gian đèn Vàng.
+- `TUNING_GREEN`: Điều chỉnh thời gian đèn Xanh.
+
+Nhấn `BTN2` để chuyển lần lượt:
+
+**RED → YELLOW → GREEN → RED**
+
+**Chức năng các nút nhấn:**
+
+| Nút / Sự kiện | Chức năng |
+| :--- | :--- |
+| `BTN1` | Thoát Tuning và chuyển về Automatic |
+| `BTN2` | Chọn màu cần điều chỉnh tiếp theo |
+| `BTN3` | Tăng giá trị thời gian tạm; hỗ trợ nhấn giữ |
+| `BTN4` | Kiểm tra điều kiện và cập nhật giá trị hợp lệ |
+| `SOFT_TIMER_TUNING_BLINK` | Đảo trạng thái sáng/tắt của màu đang chọn trên W1 mỗi 250 ms |
+
+Giá trị tạm tăng từ 1 đến 99; khi vượt quá 99, giá trị quay về 1.
+
+Timer nhấp nháy sử dụng 25 tick, với mỗi tick bằng 10 ms, nên trạng thái sáng/tắt được đảo mỗi 250 ms.
+
+**Điều kiện cập nhật thời gian:**
+
+Các giá trị phải nằm trong khoảng 1–99 giây và thỏa mãn:
+
+\[
+time\_red = time\_green + time\_yellow
+\]
+
+Khi điều chỉnh Đỏ, chương trình tính lại Xanh theo:
+
+`time_green = time_red - time_yellow`
+
+Khi điều chỉnh Vàng hoặc Xanh, chương trình tính tổng Đỏ và chỉ chấp nhận nếu tổng không vượt quá 99.
+
+Nếu không hợp lệ, giá trị tạm được khôi phục về giá trị đã lưu trước đó. Các giá trị được cập nhật trong RAM.
+
+---
+
+## 5. Cấu trúc thư mục mã nguồn
+
 ```text
-.
-├── BTL_CO3009/                         # Thư mục dự án STM32CubeIDE
-│   ├── Core/
-│   │   ├── Inc/
-│   │   │   ├── global.h                # Trạng thái FSM, biến thời gian toàn cục
-│   │   │   ├── scheduler.h             # Cấu trúc dữ liệu và API Scheduler O(1)
-│   │   │   ├── software_timer.h        # Module software timer cho FSM
-│   │   │   ├── button.h                # Driver xử lý chống dội và sự kiện nút nhấn
-│   │   │   ├── traffic_light.h         # Driver điều khiển trạng thái các cụm đèn
-│   │   │   ├── dht20.h                 # Driver cảm biến nhiệt độ - độ ẩm DHT20
-│   │   │   ├── lcd.h                   # Driver hiển thị màn hình LCD I2C
-│   │   │   ├── fsm_automatic.h         # Máy trạng thái chế độ tự động
-│   │   │   ├── fsm_manual.h            # Máy trạng thái chế độ thủ công
-│   │   │   └── fsm_tuning.h            # Máy trạng thái chế độ cài đặt thời gian
-│   │   └── Src/
-│   │       ├── main.c                  # Khởi tạo ngoại vi, clock và vòng lặp chính
-│   │       ├── global.c
-│   │       ├── scheduler.c
-│   │       ├── software_timer.c
-│   │       ├── button.c
-│   │       ├── traffic_light.c
-│   │       ├── dht20.c
-│   │       ├── lcd.c
-│   │       ├── fsm_automatic.c
-│   │       ├── fsm_manual.c
-│   │       └── fsm_tuning.c
-│   ├── Drivers/                        # Thư viện CMSIS và STM32F1xx HAL Driver
-│   └── BTL_CO3009.ioc                  # File cấu hình phần cứng STM32CubeMX
-├── .gitignore                          # Cấu hình bỏ qua các tệp build tạm thời
-└── README.md                           # Tài liệu hướng dẫn dự án
+BTL-CO3009-261/
+├── README.md
+├── docs/
+│   └── images/
+│       ├── system_mode_fsm.png
+│       ├── automatic_fsm.png
+│       ├── manual_fsm.png
+│       └── tuning_fsm.png
+└── BTL_CO3009/
+    ├── Core/
+    │   ├── Inc/
+    │   │   ├── main.h
+    │   │   ├── global.h
+    │   │   ├── scheduler.h
+    │   │   ├── software_timer.h
+    │   │   ├── button.h
+    │   │   ├── traffic_light.h
+    │   │   ├── dht20.h
+    │   │   ├── lcd.h
+    │   │   ├── fsm_automatic.h
+    │   │   ├── fsm_manual.h
+    │   │   ├── fsm_tuning.h
+    │   │   └── uart_reading.h
+    │   └── Src/
+    │       ├── main.c
+    │       ├── global.c
+    │       ├── scheduler.c
+    │       ├── software_timer.c
+    │       ├── button.c
+    │       ├── traffic_light.c
+    │       ├── dht20.c
+    │       ├── lcd.c
+    │       ├── fsm_automatic.c
+    │       ├── fsm_manual.c
+    │       ├── fsm_tuning.c
+    │       └── uart_reading.c
+    ├── Drivers/
+    └── BTL_CO3009.ioc
+```
+
+---
+
+## 6. Build và nạp chương trình
+
+1. Clone repository:
+
+   ```bash
+   git clone https://github.com/tamnguyenphuc06/BTL-CO3009-261.git
+   ```
+
+2. Mở **STM32CubeIDE**, chọn **File → Open Projects from File System** và trỏ đến thư mục `BTL_CO3009` có chứa tệp `.project`.
+
+3. Kết nối board XNUCLEO-F103RB qua ST-LINK.
+
+4. Chọn **Build Project** để biên dịch.
+
+5. Khi build thành công, chọn **Run** hoặc **Debug** để nạp chương trình lên board.
